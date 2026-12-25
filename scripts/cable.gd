@@ -109,7 +109,7 @@ static func path_points(pa: Vector3, na: Vector3, mid: Array, pb: Vector3, nb: V
 			var t := float(k) / n
 			var w := 4 * t * (1 - t)
 			var v := p.lerp(q, t) + Vector3.DOWN * sag * w + bulge * w
-			v.y = maxf(v.y, 0.03)
+			v.y = maxf(v.y, 0.09)
 			out.append(v)
 	out.append(pb)
 	return out

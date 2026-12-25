@@ -20,9 +20,7 @@ var noc: Noc
 var menu: Control
 var root: Control
 var touch: Control
-var stick_id := -1
 var stick_o := Vector2.ZERO
-var look_id := -1
 
 static var steps: Array = []
 
@@ -158,7 +156,10 @@ func _ready() -> void:
 	noc.visible = false
 	root.add_child(noc)
 	G.toast.connect(add_toast)
-	if G.touch_mode or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"): build_touch()
+	if G.touch_mode or on_phone(): build_touch()
+
+func on_phone() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 
 func add_toast(t: String, bad: bool) -> void:
 	var p := PanelContainer.new()
@@ -194,7 +195,10 @@ func _process(_dt: float) -> void:
 	var play: bool = G.playing
 	for c in [bar.get_parent().get_parent(), cross, prompt]: c.visible = play and not blocking()
 	goal_box.visible = play and not blocking() and G.step_done < steps.size()
-	if touch: touch.visible = play and not blocking()
+	if touch:
+		touch.visible = play and not blocking()
+		touch.queue_redraw()
+		if not touch.visible and not fingers.is_empty(): release_all()
 	if not play: return
 	var net := G.income - G.costs
 	bar.text = "%s" % G.money(G.cash)
@@ -217,6 +221,7 @@ func _process(_dt: float) -> void:
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch and touch == null: build_touch()
+	elif touch and e is InputEventMouseButton and e.device != InputEvent.DEVICE_ID_EMULATION and not on_phone(): drop_touch()
 	if touch and G.playing and not blocking(): touch_input(e)
 	if not G.playing: return
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -262,7 +267,7 @@ func main_menu() -> void:
 
 func controls(v: Control) -> void:
 	if touch: lab(v, "Left side: walk.  Right side: look around.", 15, DIM, true)
-	else: lab(v, "WASD walk, Shift run, mouse look\nE or click: use, plug in, pick up\nX: unplug or remove     Q or right click: undo\nTab: laptop     C: cable colour\nT: show traffic     F: torch", 15, DIM)
+	else: lab(v, "WASD walk, Shift run\nMouse or arrow keys: look around\nE or click: use, plug in, pick up\nX: unplug or remove     Q or right click: undo\nTab: laptop     C: cable colour\nT: show traffic     F: torch", 15, DIM)
 
 func pause_menu() -> void:
 	var v := menu_base(0.75)
@@ -286,6 +291,10 @@ func resume() -> void:
 	grab()
 
 # ------------------------------------------------------------------ touch
+# Every finger is tracked by itself, so you can walk, look and press buttons together.
+const PADS := [["USE", -78, -98, 52], ["PULL", -198, -68, 42], ["UNDO", -188, -168, 42], ["LAPTOP", -75, -225, 45], ["COLOUR", -293, -45, 37], ["MENU", -383, -45, 37]]
+var fingers := {}   # finger id -> "stick", "look" or a button name
+
 func build_touch() -> void:
 	G.touch_mode = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -295,52 +304,64 @@ func build_touch() -> void:
 	touch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(touch)
 	root.move_child(touch, 0)
-	touch.draw.connect(func():
-		if stick_id >= 0:
-			touch.draw_circle(stick_o, 70, Color(1, 1, 1, 0.12))
-			touch.draw_circle(stick_o + G.player.move_touch * 55, 28, Color(1, 1, 1, 0.35)))
-	var defs := [["USE", -130, -150, 104], ["PULL", -240, -110, 84], ["UNDO", -230, -210, 84], ["LAPTOP", -120, -270, 90], ["COLOUR", -330, -70, 74], ["MENU", -420, -70, 74]]
-	for d in defs:
-		var b := Button.new()
-		b.text = d[0]
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 14)
-		b.add_theme_stylebox_override("normal", style(Color(INK, 0.65), d[3] / 2 - 1, 4, Color("9db0b3")))
-		b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-		b.offset_left = d[1]
-		b.offset_top = d[2]
-		b.offset_right = d[1] + d[3]
-		b.offset_bottom = d[2] + d[3]
-		b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-		touch.add_child(b)
-		match d[0]:
-			"USE":
-				b.button_down.connect(func():
-					G.player.use_held = true
-					G.player.use())
-				b.button_up.connect(func(): G.player.use_held = false)
-			"PULL": b.pressed.connect(func(): G.player.pull())
-			"UNDO": b.pressed.connect(func(): G.player.undo())
-			"COLOUR": b.pressed.connect(func(): G.player.next_color())
-			"LAPTOP": b.pressed.connect(func(): open_noc())
-			"MENU": b.pressed.connect(pause_menu)
+	touch.draw.connect(draw_touch)
 
-func on_button(p: Vector2) -> bool:
-	return touch.get_children().any(func(b): return b.get_global_rect().has_point(p))
+func drop_touch() -> void:
+	release_all()
+	G.touch_mode = false
+	get_tree().root.content_scale_factor = 1.0
+	touch.queue_free()
+	touch = null
+	if G.playing and not blocking(): grab()
+
+func pad_center(d: Array) -> Vector2:
+	return root.size + Vector2(d[1], d[2])
+
+func draw_touch() -> void:
+	var f := root.get_theme_default_font()
+	for d in PADS:
+		var c := pad_center(d)
+		var down: bool = d[0] in fingers.values()
+		touch.draw_circle(c, d[3], Color(AMB, 0.8) if down else Color(INK, 0.65), true, -1, true)
+		touch.draw_arc(c, d[3], 0, TAU, 48, DIM, 1.5, true)
+		touch.draw_string(f, c + Vector2(-d[3], 5), d[0], HORIZONTAL_ALIGNMENT_CENTER, d[3] * 2, 14, INK if down else TXT)
+	if "stick" in fingers.values():
+		touch.draw_circle(stick_o, 70, Color(1, 1, 1, 0.12))
+		touch.draw_circle(stick_o + G.player.move_touch * 55, 28, Color(1, 1, 1, 0.35))
+	else:
+		touch.draw_arc(Vector2(120, root.size.y - 120), 60, 0, TAU, 48, Color(1, 1, 1, 0.3), 2, true)
+		touch.draw_string(f, Vector2(60, root.size.y - 115), "WALK", HORIZONTAL_ALIGNMENT_CENTER, 120, 14, Color(1, 1, 1, 0.5))
+
+func release_all() -> void:
+	fingers.clear()
+	G.player.move_touch = Vector2.ZERO
+	G.player.use_held = false
 
 func touch_input(e: InputEvent) -> void:
-	if e is InputEventScreenTouch:
-		if e.pressed:
-			if on_button(e.position): return
-			if e.position.x < root.size.x * 0.42 and stick_id < 0:
-				stick_id = e.index
-				stick_o = e.position
-			elif look_id < 0: look_id = e.index
-		elif e.index == stick_id:
-			stick_id = -1
-			G.player.move_touch = Vector2.ZERO
-		elif e.index == look_id: look_id = -1
+	var p: Player = G.player
+	if e is InputEventScreenTouch and e.pressed:
+		var role := "look"
+		for d in PADS:
+			if pad_center(d).distance_to(e.position) < d[3] + 8: role = d[0]
+		if role == "look" and e.position.x < root.size.x * 0.42 and not "stick" in fingers.values():
+			role = "stick"
+			stick_o = e.position
+		fingers[e.index] = role
+		match role:
+			"USE":
+				p.use_held = true
+				p.use()
+			"PULL": p.pull()
+			"UNDO": p.undo()
+			"COLOUR": p.next_color()
+	elif e is InputEventScreenTouch:
+		var role: String = fingers.get(e.index, "")
+		fingers.erase(e.index)
+		match role:
+			"stick": p.move_touch = Vector2.ZERO
+			"USE": p.use_held = false
+			"LAPTOP": open_noc()   # on release, so the same tap cannot press something inside
+			"MENU": pause_menu()
 	elif e is InputEventScreenDrag:
-		if e.index == stick_id: G.player.move_touch = ((e.position - stick_o) / 60.0).limit_length(1)
-		elif e.index == look_id: G.player.look(e.relative * 1.8)
-	touch.queue_redraw()
+		if fingers.get(e.index) == "stick": p.move_touch = ((e.position - stick_o) / 60.0).limit_length(1)
+		elif fingers.has(e.index): p.look(e.relative * 1.8)   # a drag from a button turns the camera too

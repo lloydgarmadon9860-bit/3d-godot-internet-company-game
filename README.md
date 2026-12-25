@@ -11,13 +11,14 @@ A first-person 3D game about running an internet company. Made with Godot 4.5.
 | Key | Action |
 |---|---|
 | WASD, Shift, Space | walk, run, jump |
+| Mouse or arrow keys | look around |
 | E or left click | use, pick up, plug in, clip a cable |
 | Q or right click | undo the last clip, put a box back |
 | X | unplug a cable, remove a device from the rack |
 | Tab | laptop |
 | C / T / F | cable colour / show traffic / torch |
 
-Phones get on-screen controls.
+Phones get on-screen controls: walk with the left thumb, look and press buttons with the right.
 
 ## How the network works
 - **Router**: joins you to the carrier and gives out IP addresses. No router, no IP.
@@ -40,6 +41,7 @@ The world is built by code when the game starts, so the scene looks empty in the
 
 ## Test
 `godot --headless res://tests/smoke.tscn` plays the first tasks and checks the simulation. It overwrites your save.
+`godot --headless --fixed-fps 60 res://tests/walk.tscn` walks over every kind of ground and to every customer.
 
 ## Export
 Install the 4.5.1 export templates, then use Project > Export (Web and Windows are set up). Output goes to `build/`, which is not saved in git.

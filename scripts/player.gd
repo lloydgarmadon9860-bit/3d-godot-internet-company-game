@@ -71,8 +71,9 @@ func look(d: Vector2) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if ui_open(): return
-	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		look(e.relative)
+	if e is InputEventMouseMotion and not G.touch_mode:
+		# if the browser refuses to lock the mouse, hold a button and drag instead
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or e.button_mask != 0: look(e.relative)
 	elif e is InputEventMouseButton and e.pressed and not G.touch_mode:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif e.button_index == MOUSE_BUTTON_LEFT: use()
@@ -102,6 +103,9 @@ func _physics_process(dt: float) -> void:
 		m.y += float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 		fast = Input.is_physical_key_pressed(KEY_SHIFT) or move_touch.length() > 0.95
 		if Input.is_physical_key_pressed(KEY_SPACE) and is_on_floor(): velocity.y = 4.2
+		# arrow keys turn the camera: many touchpads switch off while a key is held
+		var turn := Vector2(float(Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_LEFT)), float(Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_UP)))
+		look(turn * dt * 950.0)
 	else: m = Vector2.ZERO
 	m = m.limit_length(1)
 	var sp := 7.5 if fast else 3.8
@@ -111,8 +115,8 @@ func _physics_process(dt: float) -> void:
 	velocity.y -= 12.0 * dt
 	move_and_slide()
 	if position.y < -5: position = Vector3(1, 0.2, 2)
-	position.x = clampf(position.x, -98, 98)
-	position.z = clampf(position.z, -12, 45)
+	position.x = clampf(position.x, World.LIMIT.position.x, World.LIMIT.end.x)
+	position.z = clampf(position.z, World.LIMIT.position.y, World.LIMIT.end.y)
 	var v := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and v > 0.5:
 		bob += dt * v * 1.7
