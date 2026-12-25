@@ -2,11 +2,14 @@ class_name Noc
 extends Panel
 ## The laptop: customers, shop, services, network map, web browser, terminal.
 
-const TABS := ["Customers", "Shop", "Services", "Network", "Browser", "Terminal"]
+const TABS := ["Guide", "Customers", "Shop", "Services", "Network", "Browser", "Terminal"]
 var hud: Hud
-var tab := "Customers"
+var tab := "Guide"
 var nav := {}
 var body: Control
+var next: Label
+var close_btn: Button
+var want := ""
 var head: Label
 var live: Array = []       # [Label, Callable] refreshed twice a second
 var url := ""
@@ -24,7 +27,7 @@ func _ready() -> void:
 	add_child(h)
 	var side := VBoxContainer.new()
 	side.custom_minimum_size.x = 176
-	side.add_theme_constant_override("separation", 8)
+	side.add_theme_constant_override("separation", 4)
 	h.add_child(side)
 	head = Hud.lab(side, "", 17, Hud.AMB, true)
 	for n in TABS:
@@ -34,19 +37,32 @@ func _ready() -> void:
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side.add_child(sp)
-	Hud.btn(side, "Close", func(): hud.close_noc())
+	close_btn = Hud.btn(side, "Close", func(): hud.close_noc())
 	body = Control.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.clip_contents = true
-	h.add_child(body)
-	G.changed.connect(func(): if visible and tab in ["Customers", "Shop", "Services", "Network"]: show_tab(tab))
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(col)
+	next = Hud.lab(col, "", 15, Hud.AMB, true)   # what the tutorial wants next
+	col.add_child(body)
+	G.changed.connect(func(): if visible and tab in ["Guide", "Customers", "Shop", "Services", "Network"]: show_tab(tab))
 
 func open(to := "") -> void:
 	visible = true
+	want = ""
 	show_tab(to if to != "" else tab)
 
 func _process(dt: float) -> void:
 	if not visible: return
+	var g: Dictionary = hud.guide.now
+	next.visible = not g.is_empty() and tab != "Guide"
+	if next.visible: next.text = ("Close the laptop. " if not g.at is Dictionary and g.at != null else "Next: ") + g.text
+	if not g.is_empty() and g.at is Dictionary and g.at.tab == tab and want != g.at.id:
+		want = g.at.id
+		var c := hud.guide.find_ui(want)   # scroll to the button once
+		if c and body.get_child(0) is ScrollContainer: body.get_child(0).ensure_control_visible.call_deferred(c)
 	t += dt
 	if t < 0.5: return
 	t = 0
@@ -61,6 +77,7 @@ func watch(l: Node, f: Callable) -> void:
 func show_tab(n: String) -> void:
 	var keep := 0
 	if n == tab and body.get_child_count() > 0 and body.get_child(0) is ScrollContainer: keep = body.get_child(0).scroll_vertical
+	if n != tab: want = ""
 	tab = n
 	t = 1
 	live.clear()
@@ -69,6 +86,7 @@ func show_tab(n: String) -> void:
 		c.queue_free()
 	for k in nav: nav[k].add_theme_color_override("font_color", Hud.AMB if k == n else Hud.TXT)
 	match n:
+		"Guide": guide_tab(page())
 		"Customers": customers(page())
 		"Shop": shop(page())
 		"Services": services(page())
@@ -110,6 +128,49 @@ func shrink(b: Button) -> Button:
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return b
 
+# ------------------------------------------------------------------ guide
+const HELP := [
+	["Laying a cable", "Aim at a socket and press {USE}: you now hold a cable. Every {USE} on a wall, pole or orange wall box hangs it there. Press {USE} on a second socket to finish. {UNDO} takes back the last point."],
+	["Which cable?", "Silver sockets are copper: cheap, 1 Gbps, at most 100 m. Gold sockets are fibre: 10 Gbps and any length. Black sockets are power. Both ends must be the same kind."],
+	["Getting outside", "Cables cannot go through walls. Use the orange OUTSIDE CONDUIT boxes high on the front wall. Then walk out of the orange door."],
+	["Far customers", "Hang the cable on pole after pole along the road. Over 100 m use fibre. The two street cabinets are small racks where you can put a switch near far houses."],
+	["Router, switch, server", "Router: connects you to the internet and gives everyone an address. Switch: more sockets. Server: a computer that runs programs like DNS, websites and databases."],
+	["Websites and apps", "Accept one in Customers, then turn it on for a server in Services. Apps need a database too. Two servers can share one website."],
+	["When it is slow", "Look at Network. Amber or red lines are full. Use fibre, a second cable, a faster carrier line, or more servers."],
+	["Lights", "Green: working. Amber: starting. Red: crashed, aim at it and press {USE}. Off: no power."],
+	["Money and reputation", "Customers pay every day while they are online. Long outages make them leave. Good service brings bigger customers."],
+]
+
+func guide_tab(v: VBoxContainer) -> void:
+	var g := hud.guide
+	g.refresh()
+	Hud.lab(v, "What to do now", 22, Hud.MINT)
+	if g.now.is_empty(): Hud.lab(v, "You finished every lesson. The network is yours!", 17)
+	else:
+		var h := row(v, g.now.title, "")
+		var l := Hud.lab(h.get_child(0), "", 17, Hud.TXT, true)
+		watch(l, func(x: Label): x.text = "%s\n%s" % [g.now.get("text", ""), g.now.get("why", "")])
+		if g.pin != "": shrink(Hud.btn(h, "Stop helping", func():
+			g.pin = ""
+			show_tab("Guide")))
+		else: shrink(Hud.btn(h, "Skip lesson", func():
+			g.skip()
+			show_tab("Guide")))
+	var bad := g.problems()
+	if not bad.is_empty():
+		Hud.lab(v, "What is not working", 22, Hud.MINT)
+		for c in bad:
+			shrink(Hud.btn(row(v, "%s: %s" % [c.name, c.state], g.say(g.advise(c).text)), "Show me", func():
+				g.pin = c.id
+				g.refresh()
+				if g.now.get("at") is Dictionary: show_tab(g.now.at.tab)
+				else: hud.close_noc()))
+	Hud.lab(v, "How things work", 22, Hud.MINT)
+	for a in HELP: row(v, a[0], g.say(a[1]))
+	Hud.lab(v, "All lessons", 22, Hud.MINT)
+	for i in g.lessons.size():
+		Hud.lab(v, "%d.  %s%s" % [i + 1, g.lessons[i].title, "   done" if i < G.step else ("   now" if i == G.step else "")], 16, Hud.MINT if i < G.step else (Hud.AMB if i == G.step else Hud.DIM))
+
 # ------------------------------------------------------------------ customers
 func customers(v: VBoxContainer) -> void:
 	var leads: Array = G.contracts.filter(func(c): return c.status == "lead")
@@ -120,7 +181,7 @@ func customers(v: VBoxContainer) -> void:
 		var sub := ""
 		if c.kind == "isp": sub = "Home or business internet, up to %s. Pays %s a day, %s install fee. %s" % [G.speed(c.mbps), G.money(c.pay), G.money(c.bonus), where(c)]
 		else: sub = "Host %s: %s, %d requests/s, about %s. Pays %s a day, %s setup fee." % [c.domain, "web + database" if c.db else "web only", c.rps, G.speed(c.rps * c.kb * 0.008), G.money(c.pay), G.money(c.bonus)]
-		shrink(Hud.btn(row(v, c.name, sub), "Accept", func(): G.accept(c)))
+		shrink(Hud.btn(row(v, c.name, sub), "Accept", func(): G.accept(c))).set_meta("hint", "accept:" + c.id)
 	Hud.lab(v, "Your customers", 22, Hud.MINT)
 	if act.is_empty(): Hud.lab(v, "None yet.", 16, Hud.DIM)
 	for c in act:
@@ -144,6 +205,7 @@ func shop(v: VBoxContainer) -> void:
 		var d: Dictionary = Catalog.DEV[k]
 		var b := shrink(Hud.btn(row(v, d.name, "%s Uses %d W, %dU of rack space." % [d.desc, d.watts, d.u]), G.money(d.price), func(): G.buy(k)))
 		b.custom_minimum_size.x = 96
+		b.set_meta("hint", "buy:" + k)
 	Hud.lab(v, "Internet connection", 22, Hud.MINT)
 	for id in G.transit:
 		var cur: int = G.transit[id]
@@ -151,6 +213,7 @@ func shop(v: VBoxContainer) -> void:
 		for i in Catalog.TRANSIT.size():
 			var b := shrink(Hud.btn(h, "%s\n%s/day" % [Catalog.TRANSIT[i].name, G.money(Catalog.TRANSIT[i].day)], func(): G.set_transit(id, i)))
 			b.disabled = i == cur
+			if i > cur: b.set_meta("hint", "transit:%s:%d" % [id, i])
 			b.add_theme_font_size_override("font_size", 14)
 	Hud.lab(v, "Building", 22, Hud.MINT)
 	shrink(Hud.btn(row(v, "Server rack, 20U", "Another rack with its own power strip. You have %d of 5." % (G.racks.size() - 2)), G.money(Catalog.RACK_PRICE), func(): G.buy_rack()))
@@ -187,6 +250,7 @@ func role_row(v: Node, ttl: String, sub: String, role: String, c: Dictionary, sv
 	for d: Device in sv:
 		var on: bool = d.nid in G.dns if role == "dns" else (d.nid in c.web if role == "web" else c.dbs == d.nid)
 		var b := Hud.btn(f, d.nid + ("  ON" if on else ""), func(): G.toggle_role(role, d.nid, c))
+		if not on and G.ram_used(d.nid) + {"dns": Catalog.RAM_DNS, "web": Catalog.RAM_WEB, "db": Catalog.RAM_DB}[role] <= d.spec.ram: b.set_meta("hint", "role:%s:%s:%s" % [role, c.get("id", ""), d.nid])
 		if on:
 			b.add_theme_stylebox_override("normal", Hud.style(Color("1f6b5a"), 6, 14))
 			b.add_theme_stylebox_override("hover", Hud.style(Color("288570"), 6, 14))
@@ -260,7 +324,10 @@ func browser() -> void:
 	var marks := HFlowContainer.new()
 	v.add_child(marks)
 	for c in G.contracts:
-		if c.kind == "host" and c.status != "hidden": Hud.btn(marks, c.domain, func(): go.call(c.domain)).add_theme_font_size_override("font_size", 14)
+		if c.kind == "host" and c.status != "hidden": 
+			var mb := Hud.btn(marks, c.domain, func(): go.call(c.domain))
+			mb.add_theme_font_size_override("font_size", 14)
+			mb.set_meta("hint", "go:" + c.id)
 	var p := PanelContainer.new()
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.add_theme_stylebox_override("panel", Hud.style(Color("f7f6f2"), 6, 0))
@@ -273,6 +340,7 @@ func browser() -> void:
 	if hit.is_empty() or hit[0].status != "active": return web_error(pg, "This site can't be reached", "%s has no DNS record. Nobody hosts it yet." % url, "DNS_PROBE_FINISHED_NXDOMAIN")
 	var c: Dictionary = hit[0]
 	if c.q <= 0: return web_error(pg, "This site can't be reached", {"DNS": "The DNS server did not answer. Check that a powered, connected server runs DNS.", "502": "The web server answered, but it could not reach the database.", "Not": "The name exists, but no web server is running this site."}.get(str(c.state).left(3), "The server took too long to respond. Check its power and cables."), c.state)
+	if c.id == "host0": G.flags.browsed = true
 	var col := Color(c.color)
 	var hd := PanelContainer.new()
 	hd.add_theme_stylebox_override("panel", Hud.style(col, 0, 36))
@@ -330,12 +398,19 @@ func terminal() -> void:
 	le.add_theme_font_override("font", mono())
 	le.keep_editing_on_text_submit = true
 	v.add_child(le)
-	le.text_submitted.connect(func(s: String):
+	var send := func(s: String):
 		if s.strip_edges() == "clear": term_text = ""
 		else: term_text += "$ %s\n%s\n" % [s, run(s.strip_edges().to_lower())]
 		term_text = term_text.right(6000)
 		o.text = term_text
-		le.clear())
+		le.clear()
+	le.text_submitted.connect(send)
+	var quick := HFlowContainer.new()   # one tap commands, so phones need no keyboard
+	v.add_child(quick)
+	for q in ["ping example.com", "traceroute site0", "curl " + G.domain(), "show devices", "show links", "help"]:
+		var b := Hud.btn(quick, q, func(): send.call(q))
+		b.add_theme_font_size_override("font_size", 14)
+		b.set_meta("hint", "term:" + q)
 	if not G.touch_mode and le.is_inside_tree(): le.grab_focus()
 
 func mono() -> Font:
@@ -370,6 +445,7 @@ func run(s: String) -> String:
 					return "curl: (6) could not resolve host" if str(c.state).begins_with("DNS") else ("HTTP/2 200\nserver: %s\ncontent-length: %d" % [c.web[0], c.kb * 1024] if c.q > 0.97 else ("curl: (28) connection timed out" if c.q <= 0 and not str(c.state).begins_with("502") else "HTTP/2 " + str(c.state)))
 			return "curl: (6) could not resolve host: " + arg
 		"ping", "traceroute":
+			G.flags[a[0]] = true
 			if arg == "": return "usage: %s <name or ip>" % a[0]
 			var r := resolve(arg)
 			if r.has("err"): return r.err

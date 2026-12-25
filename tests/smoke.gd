@@ -102,7 +102,7 @@ func _ready() -> void:
 	G.toggle_role("web", "srv1", web)
 	secs(3)
 	check(web.q > 0.9, "website: " + web.state)
-	print("cash %d  rep %.1f  step %d" % [G.cash, G.rep, G.step_done])
+	print("cash %d  rep %.1f  step %d" % [G.cash, G.rep, G.step])
 	await aim(rk.to_global(Vector3(0.1, 0, 1.0)), rk.to_global(Vector3(0.05, 1.65, 0.4)))
 	await shot("06_rack")
 	await aim(Vector3(-12, 0.1, 13), Vector3(0, 2.5, 26))

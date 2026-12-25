@@ -560,13 +560,16 @@ func window(root: Node3D, p: Vector3, s: Vector2) -> void:
 	Kit.box(root, Vector3(0.05, s.y, 0.1), p, Kit.mat("e8e5da", 0.7))
 
 # ------------------------------------------------------------------ deliveries
+static func box_pos(i: int, ty: String) -> Vector3:
+	@warning_ignore("integer_division")
+	return Vector3(4.6 + (i % 4) * 0.68, 0.09 + (0.26 + Catalog.DEV[ty].u * 0.05) / 2, 3.2 + (i / 4) * 0.75)
+
 func refresh_boxes() -> void:
 	for c in box_root.get_children(): c.queue_free()
 	for i in G.boxes.size():
 		var ty: String = G.boxes[i]
 		var h: float = 0.26 + Catalog.DEV[ty].u * 0.05
-		@warning_ignore("integer_division")
-		var p := Vector3(4.6 + (i % 4) * 0.68, 0.09 + h / 2, 3.2 + (i / 4) * 0.75)
+		var p := box_pos(i, ty)
 		var b := Kit.body(box_root, Vector3(0.6, h, 0.6), p, 6)
 		b.set_meta("box", i)
 		Kit.box(b, Vector3(0.6, h, 0.6), Vector3.ZERO, Kit.noisy("a57f52", "b98f5f", 1.2, 0.03))

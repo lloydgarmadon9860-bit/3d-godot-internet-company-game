@@ -33,11 +33,14 @@ var ddos := {}
 var event_t := 150.0
 var income := 0.0         # dollars per day, live
 var costs := 0.0
-var step_done := 0
+var step := 0             # tutorial lesson, see guide.gd
+var flags := {}           # small things the player has done once
+var safe := true          # no disasters while the first lessons are running
 var dirty := false
 var world: Node3D
 var player: Node3D
 var net := Net.new()
+var step_id := ""         # name of the lesson, kept in the save file
 var _acc := 0.0
 var _save_t := 0.0
 
@@ -97,7 +100,7 @@ func reset(co: String) -> void:
 	transit = {"tA": 0, "tB": -1}
 	dns = []; contracts = []; counters = {}; boxes = []
 	racks = {}; hosts = {}; handoffs = []; cables = []
-	grid_up = true; outage = ""; ddos = {}; event_t = 150.0; step_done = 0
+	grid_up = true; outage = ""; ddos = {}; event_t = 150.0; step = 0; flags = {}; safe = true
 	for i in Catalog.SITES.size():
 		var s: Dictionary = Catalog.SITES[i]
 		contracts.append({"kind": "isp", "id": "isp%d" % i, "name": s.name, "site": "site%d" % i, "mbps": float(s.mbps), "pay": s.pay, "bonus": s.bonus, "need": s.need})
@@ -262,6 +265,7 @@ func scrub() -> void:
 
 func repaired(c: Cable) -> void:
 	c.set_broken(false)
+	flags.spliced = true
 	rep += 0.5
 	Sfx.play("good")
 	say("Cable spliced. Link restored.")
@@ -269,6 +273,7 @@ func repaired(c: Cable) -> void:
 
 func reboot(d: Device) -> void:
 	d.crashed = false
+	flags.rebooted = true
 	d.on = false
 	d.boot = 0.0
 	Sfx.play("click")
@@ -313,7 +318,7 @@ func tick() -> void:
 		if c.paid:
 			income += c.pay * c.q
 			rep += (c.q - 0.6) * 0.0012
-			c.down = c.down + 1.0 if c.q < 0.2 else 0.0
+			c.down = c.down + 1.0 if c.q < 0.2 and not safe else 0.0
 			if c.down == 90: say("%s is furious about the outage" % c.name, true)
 			if c.down >= 240:
 				c.status = "lead"
@@ -350,7 +355,7 @@ func events() -> void:
 		if ddos.t <= 0: ddos = {}
 	for d: Device in devices():   # heat kills hardware
 		if d.on and d.type != "ups" and not d.rack.outdoor and temp > 32 and randf() < (temp - 32) * 0.0006: crash(d, "overheated")
-	if live() < 3: return
+	if safe or live() < 3: return
 	event_t -= 1
 	if event_t > 0: return
 	event_t = randf_range(110, 190)
@@ -416,7 +421,7 @@ func save_game() -> void:
 	var bx := boxes.duplicate()
 	if player and player.carry != "": bx.append(player.carry)
 	var o := {"company": company, "cash": cash, "rep": rep, "clock": clock, "temp": temp, "cooling": cooling, "loan": loan, "transit": transit,
-		"dns": dns, "contracts": contracts, "counters": counters, "boxes": bx, "racks": racks.size() - 2, "step": step_done, "devices": [], "cables": []}
+		"dns": dns, "contracts": contracts, "counters": counters, "boxes": bx, "racks": racks.size() - 2, "lesson": step_id, "flags": flags, "devices": [], "cables": []}
 	for d: Device in devices(): o.devices.append([d.type, d.rack.rid, d.u, d.nid, d.crashed])
 	for c: Cable in cables:
 		var w := []
@@ -431,7 +436,8 @@ func load_game() -> bool:
 	if typeof(o) != TYPE_DICTIONARY: return false
 	cash = o.cash; rep = o.rep; clock = o.clock; temp = o.temp; cooling = o.cooling; loan = o.loan
 	transit = {"tA": int(o.transit.tA), "tB": int(o.transit.tB)}
-	dns = o.dns; contracts = o.contracts; counters = o.counters; boxes = o.boxes; step_done = int(o.step)
+	dns = o.dns; contracts = o.contracts; counters = o.counters; boxes = o.boxes; flags = o.get("flags", {})
+	step_id = o.get("lesson", "")
 	for i in range(1, int(o.racks)): world.add_rack(i)
 	for d in o.devices:
 		var n := install(d[0], racks[d[1]], int(d[2]), d[3])

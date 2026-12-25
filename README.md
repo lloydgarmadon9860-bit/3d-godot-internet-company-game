@@ -16,6 +16,7 @@ A first-person 3D game about running an internet company. Made with Godot 4.5.
 | Q or right click | undo the last clip, put a box back |
 | X | unplug a cable, remove a device from the rack |
 | Tab | laptop |
+| G | help and tutorial page |
 | C / T / F | cable colour / show traffic / torch |
 
 Phones get on-screen controls: walk with the left thumb, look and press buttons with the right.
@@ -32,6 +33,7 @@ Phones get on-screen controls: walk with the left thumb, look and press buttons 
 
 ## Where to change things
 - `scripts/catalog.gd`: prices, hardware, customers, websites
+- `scripts/guide.gd`: the tutorial lessons, the marker and the "what is wrong" help
 - `scripts/net.gd`: the network simulation
 - `scripts/game.gd`: money, reputation, random events, saving
 - `scripts/world.gd`: buildings and the server room
@@ -42,6 +44,7 @@ The world is built by code when the game starts, so the scene looks empty in the
 ## Test
 `godot --headless res://tests/smoke.tscn` plays the first tasks and checks the simulation. It overwrites your save.
 `godot --headless --fixed-fps 60 res://tests/walk.tscn` walks over every kind of ground and to every customer.
+`godot --headless --fixed-fps 60 res://tests/guide.tscn` is a robot that finishes the tutorial by following only its instructions.
 
 ## Export
 Install the 4.5.1 export templates, then use Project > Export (Web and Windows are set up). Output goes to `build/`, which is not saved in git.

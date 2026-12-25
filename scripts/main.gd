@@ -37,7 +37,17 @@ func start(load_it: bool, co: String) -> void:
 		var o = JSON.parse_string(FileAccess.get_file_as_string(G.SAVE))
 		co = o.company if typeof(o) == TYPE_DICTIONARY else "Packetline"
 	build(co)
-	if load_it: G.load_game()
+	hud.guide.settle = 0.0
+	hud.guide.old_save = false
+	hud.guide.pin = ""
+	hud.guide.now = {}
+	hud.guide.fresh = true
+	if load_it:
+		G.load_game()
+		hud.guide.settle = 5.0
+		hud.guide.old_save = G.step_id == ""
+		G.step = 0 if G.step_id == "" else hud.guide.lessons.size()
+		for i in hud.guide.lessons.size(): if hud.guide.lessons[i].id == G.step_id: G.step = i
 	player.position = Vector3(-1.5, 0.1, 1.2)
 	player.rotation.y = 0.75
 	G.playing = true

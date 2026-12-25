@@ -38,7 +38,7 @@ progress{width:min(340px,80vw);height:10px;accent-color:#ffb347}
   };
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length) fail('this browser is missing ' + missing.join(', '));
-  else new Engine({ args: [], canvasResizePolicy: 2, executable: 'game', mainPack: 'game-v3.pck', experimentalVK: true, focusCanvas: true, gdextensionLibs: [], fileSizes: { 'game-v3.pck': 0, 'game.wasm': SIZE } })
+  else new Engine({ args: [], canvasResizePolicy: 2, executable: 'game', mainPack: 'game-v4.pck', experimentalVK: true, focusCanvas: true, gdextensionLibs: [], fileSizes: { 'game-v4.pck': 0, 'game.wasm': SIZE } })
     .startGame({ canvas: document.getElementById('canvas') }).then(() => load.remove(), fail);
 }
 </script></body></html>

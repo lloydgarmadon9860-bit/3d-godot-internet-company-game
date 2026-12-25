@@ -2,7 +2,7 @@ class_name Hud
 extends CanvasLayer
 ## Money bar, task list, prompts, messages, menus and touch controls.
 
-const VERSION := "3"   # shown on the main menu
+const VERSION := "4"   # shown on the main menu
 const INK := Color("0e1a20")
 const TXT := Color("e8efec")
 const DIM := Color("9db0b3")
@@ -18,37 +18,13 @@ var prompt: Label
 var cross: Control
 var toasts: VBoxContainer
 var noc: Noc
+var guide: Guide
+var goal_bar: ProgressBar
+var goal_why: Label
 var menu: Control
 var root: Control
 var touch: Control
 var stick_o := Vector2.ZERO
-
-static var steps: Array = []
-
-func has_dev(k: String) -> bool:
-	return G.devices().any(func(d): return d.kind == k)
-
-func owns(k: String) -> bool:
-	return has_dev(k) or k in G.boxes or k + "2" in G.boxes or "f" + k in G.boxes or G.player.carry == k
-
-func isp0() -> Dictionary:
-	return G.contracts[0]
-
-func make_steps() -> void:
-	steps = [
-		["Order your first hardware", "Press Tab for your laptop. In Shop, buy an Edge Router, an Access Switch and a Server S1.", func(): return owns("router") and owns("switch") and owns("server")],
-		["Rack it", "Pick up each box from the orange pad with E and install it in the rack.", func(): return has_dev("router") and has_dev("switch") and has_dev("server")],
-		["Power on", "Each device has a black power socket on its right side. Press E on it, then E on the white power strip.", func(): return ["router", "switch", "server"].all(func(k): return G.devices().any(func(d): return d.kind == k and d.on))],
-		["Connect to the internet", "Run a fibre from a gold sfp port on the router to the CARRIER A jack on the left wall.", func(): return G.devices().any(func(d): return d.kind == "router" and not G.net.path(d.nid, "inet").is_empty())],
-		["Build your network", "Copper cable: router eth port to the switch, then switch to the server.", func(): return G.servers().any(func(d): return not G.net.route(d.nid).path.is_empty())],
-		["Start DNS", "Laptop > Services. Turn on DNS for your server. Without it, nobody can look up names like example.com.", func(): return G.net.dns_ok()],
-		["Take your first customer", "Laptop > Customers. Accept Nguyen Home.", func(): return isp0().status == "active"],
-		["Cable the Nguyen house", "Start at a free switch port. Click the orange wall conduit, go outside, click a pole, then the jack on the house across the road.", func(): return isp0().q > 0.5],
-		["Host a website", "Laptop > Customers: accept your company website. In Services, put it on your server. Then open it in Browser.", func(): return G.live("host") > 0],
-		["Grow", "Get 5 customers online. A second switch or a street cabinet gives you more ports.", func(): return G.live() >= 5],
-		["Run a real app", "Host a site that needs a database, such as StreetNews. Web and database can sit on different servers.", func(): return G.contracts.any(func(c): return c.kind == "host" and c.db and c.q > 0.5)],
-		["Go big", "Upgrade to fibre and 10 Gbps, add a second carrier, and get Reelbox video running at full speed.", func(): return G.contracts.any(func(c): return c.id == "host6" and c.q > 0.95)],
-	]
 
 static func style(bg: Color, r := 8, pad := 12, border := Color.TRANSPARENT) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -99,7 +75,6 @@ static func btn(p: Node, text: String, f: Callable) -> Button:
 	return b
 
 func _ready() -> void:
-	make_steps()
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -127,8 +102,16 @@ func _ready() -> void:
 	goal_box.add_child(gv)
 	var gt := lab(gv, "", 17, MINT)
 	gt.name = "t"
-	goal = lab(gv, "", 15, TXT, true)
-	goal.custom_minimum_size.x = 300
+	goal = lab(gv, "", 17, TXT, true)
+	goal.custom_minimum_size.x = 320
+	goal_bar = ProgressBar.new()
+	goal_bar.show_percentage = false
+	goal_bar.custom_minimum_size.y = 6
+	goal_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_bar.add_theme_stylebox_override("background", style(Color("24404b"), 3, 0))
+	goal_bar.add_theme_stylebox_override("fill", style(MINT, 3, 0))
+	gv.add_child(goal_bar)
+	goal_why = lab(gv, "", 14, DIM, true)
 	prompt = lab(root, "", 18, TXT)
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -156,6 +139,9 @@ func _ready() -> void:
 	noc.hud = self
 	noc.visible = false
 	root.add_child(noc)
+	guide = Guide.new()
+	guide.hud = self
+	root.add_child(guide)
 	G.toast.connect(add_toast)
 	if G.touch_mode or on_phone(): build_touch()
 
@@ -195,7 +181,7 @@ func _process(_dt: float) -> void:
 	root.visible = true
 	var play: bool = G.playing
 	for c in [bar.get_parent().get_parent(), cross, prompt]: c.visible = play and not blocking()
-	goal_box.visible = play and not blocking() and G.step_done < steps.size()
+	goal_box.visible = play and not blocking() and not guide.now.is_empty()
 	if touch:
 		touch.visible = play and not blocking()
 		touch.queue_redraw()
@@ -206,19 +192,38 @@ func _process(_dt: float) -> void:
 	bar2.text = "%s%s/day    Rep %d    Day %d  %02d:%02d    %d C" % ["+" if net >= 0 else "", G.money(net), int(G.rep), int(G.clock) + 1, int(G.hour()), int(fmod(G.hour(), 1) * 60), int(G.temp)]
 	bar2.add_theme_color_override("font_color", RED if G.temp > 32 or G.cash < 0 else DIM)
 	prompt.text = G.player.prompt()
-	if touch: prompt.text = prompt.text.replace("[E]", "[USE]").replace("[X]", "[PULL]").replace("[Q]", "[UNDO]")
+	if touch: prompt.text = prompt.text.replace("[E]", "[USE]").replace("[X]", "[PULL]").replace("[Q] Undo", "[UNDO]").replace("[Q]", "[UNDO]").replace("[C] Colour", "[COLOUR]")
 	cross.queue_redraw()
-	if G.step_done < steps.size():
-		var s: Array = steps[G.step_done]
-		(goal_box.get_child(0).get_child(0) as Label).text = "%d/%d  %s" % [G.step_done + 1, steps.size(), s[0]]
-		var tip: String = s[1]
-		if touch: tip = tip.replace("Press Tab for", "Tap LAPTOP to open").replace("with E", "with USE").replace("Press E on it, then E on", "Press USE on it, then USE on")
-		if goal.text != tip:
-			goal.text = tip
+	G.safe = not guide.practice_over()
+	G.step_id = guide.lesson().get("id", "end")
+	if goal_box.visible:
+		var g := guide.now
+		(goal_box.get_child(0).get_child(0) as Label).text = g.title if guide.pin != "" else "Lesson %d of %d: %s" % [G.step + 1, guide.lessons.size(), g.title]
+		goal_bar.max_value = g.of
+		goal_bar.value = g.n - 1
+		var why: String = g.why + ("\nTap this box for help." if touch else "\nPress G for help.")
+		if goal.text != g.text or goal_why.text != why:
+			goal.text = g.text
+			goal_why.text = why
 			goal_box.reset_size.call_deferred()
-		if s[2].call():
-			G.step_done += 1
-			Sfx.play("good")
+
+## Large message in the middle of the screen when a lesson is finished.
+func banner(a: String, b: String) -> void:
+	var c := PanelContainer.new()
+	c.add_theme_stylebox_override("panel", style(Color(INK, 0.92), 10, 26, MINT))
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	c.offset_top = 14
+	var v := VBoxContainer.new()
+	c.add_child(v)
+	lab(v, a, 19, MINT).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lab(v, b, 18, AMB).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(c)
+	var tw := c.create_tween()
+	tw.tween_interval(2.4)
+	tw.tween_property(c, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(c.queue_free)
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch and touch == null: build_touch()
@@ -230,6 +235,7 @@ func _input(e: InputEvent) -> void:
 			if noc.visible: close_noc()
 			elif menu == null: open_noc()
 			get_viewport().set_input_as_handled()
+		elif e.physical_keycode == KEY_G and not blocking(): open_noc("Guide")
 		elif e.keycode == KEY_ESCAPE:
 			if noc.visible: close_noc()
 			elif menu: resume()
@@ -269,7 +275,7 @@ func main_menu() -> void:
 
 func controls(v: Control) -> void:
 	if touch: lab(v, "Left side: walk.  Right side: look around.", 15, DIM, true)
-	else: lab(v, "WASD walk, Shift run\nMouse or arrow keys: look around\nE or click: use, plug in, pick up\nX: unplug or remove     Q or right click: undo\nTab: laptop     C: cable colour\nT: show traffic     F: torch", 15, DIM)
+	else: lab(v, "WASD walk, Shift run\nMouse or arrow keys: look around\nE or click: use, plug in, pick up\nX: unplug or remove     Q or right click: undo\nTab: laptop     G: help     C: cable colour\nT: show traffic     F: torch", 15, DIM)
 
 func pause_menu() -> void:
 	var v := menu_base(0.75)
@@ -347,6 +353,7 @@ func touch_input(e: InputEvent) -> void:
 		var role := "look"
 		for d in PADS:
 			if pad_center(d).distance_to(e.position) < d[3] + 8: role = d[0]
+		if role == "look" and goal_box.visible and goal_box.get_global_rect().has_point(e.position): role = "GUIDE"
 		if role == "look" and e.position.x < root.size.x * 0.42 and not "stick" in fingers.values():
 			role = "stick"
 			stick_o = e.position
@@ -368,6 +375,7 @@ func touch_input(e: InputEvent) -> void:
 			"USE": p.use_held = false
 			"LAPTOP": open_noc()   # on release, so the same tap cannot press something inside
 			"MENU": pause_menu()
+			"GUIDE": open_noc("Guide")
 	elif e is InputEventScreenDrag:
 		if not fingers.has(e.index):   # the press was missed, for example during a menu
 			var left: bool = e.position.x < root.size.x * 0.42 and not "stick" in fingers.values()

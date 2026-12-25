@@ -16,6 +16,7 @@ var hold := 0.0
 var use_held := false       # set by the touch button
 var move_touch := Vector2.ZERO
 var bob := 0.0
+var turned := 0.0
 var step_acc := 0.0
 var hl: MeshInstance3D
 
@@ -68,6 +69,8 @@ func ui_open() -> bool:
 func look(d: Vector2) -> void:
 	rotation.y -= d.x * 0.0022
 	cam.rotation.x = clampf(cam.rotation.x - d.y * 0.0022, -1.5, 1.5)
+	turned += d.length()
+	if turned > 260: G.flags.looked = true
 
 func _unhandled_input(e: InputEvent) -> void:
 	if ui_open(): return
@@ -164,7 +167,7 @@ func find_aim() -> void:
 		if c is PortHost:
 			var big: bool = c.kind in ["site", "handoff"]
 			var want: String = cable.a.ports[cable.ai].type if pulling else ""
-			var i: int = c.nearest_port(r.position, 0.3 if big else (0.12 if pulling else 0.045), want, pulling)
+			var i: int = c.nearest_port(r.position, 0.3 if big else (0.12 if pulling else 0.07), want, pulling)
 			if i >= 0: aim = {"kind": "port", "host": c, "port": i}
 			elif c is Device: aim = {"kind": "device", "host": c}
 			return
@@ -210,6 +213,7 @@ func use() -> void:
 			else: Sfx.play("bad")
 		"device":
 			if aim.host.crashed: G.reboot(aim.host)
+			elif carry == "" and cable.is_empty(): G.say("Aim at one of its sockets to start a cable.")
 		"clip":
 			if aim.ok:
 				cable.way.append_array(aim.pts)
