@@ -2,6 +2,7 @@ class_name Hud
 extends CanvasLayer
 ## Money bar, task list, prompts, messages, menus and touch controls.
 
+const VERSION := "3"   # shown on the main menu
 const INK := Color("0e1a20")
 const TXT := Color("e8efec")
 const DIM := Color("9db0b3")
@@ -159,7 +160,7 @@ func _ready() -> void:
 	if G.touch_mode or on_phone(): build_touch()
 
 func on_phone() -> bool:
-	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or (OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available())   # iPads say they are Macs
 
 func add_toast(t: String, bad: bool) -> void:
 	var p := PanelContainer.new()
@@ -264,6 +265,7 @@ func main_menu() -> void:
 	if G.has_save(): btn(v, "Continue saved company", func(): get_parent().start(true, ""))
 	btn(v, "Start a new company", func(): get_parent().start(false, le.text.strip_edges() if le.text.strip_edges() != "" else "Packetline"))
 	controls(v)
+	lab(v, "Version " + VERSION, 13, DIM)
 
 func controls(v: Control) -> void:
 	if touch: lab(v, "Left side: walk.  Right side: look around.", 15, DIM, true)
@@ -294,6 +296,7 @@ func resume() -> void:
 # Every finger is tracked by itself, so you can walk, look and press buttons together.
 const PADS := [["USE", -78, -98, 52], ["PULL", -198, -68, 42], ["UNDO", -188, -168, 42], ["LAPTOP", -75, -225, 45], ["COLOUR", -293, -45, 37], ["MENU", -383, -45, 37]]
 var fingers := {}   # finger id -> "stick", "look" or a button name
+var last := {}      # finger id -> where that finger was
 
 func build_touch() -> void:
 	G.touch_mode = true
@@ -334,6 +337,7 @@ func draw_touch() -> void:
 
 func release_all() -> void:
 	fingers.clear()
+	last.clear()
 	G.player.move_touch = Vector2.ZERO
 	G.player.use_held = false
 
@@ -347,6 +351,7 @@ func touch_input(e: InputEvent) -> void:
 			role = "stick"
 			stick_o = e.position
 		fingers[e.index] = role
+		last[e.index] = e.position
 		match role:
 			"USE":
 				p.use_held = true
@@ -357,11 +362,21 @@ func touch_input(e: InputEvent) -> void:
 	elif e is InputEventScreenTouch:
 		var role: String = fingers.get(e.index, "")
 		fingers.erase(e.index)
+		last.erase(e.index)
 		match role:
 			"stick": p.move_touch = Vector2.ZERO
 			"USE": p.use_held = false
 			"LAPTOP": open_noc()   # on release, so the same tap cannot press something inside
 			"MENU": pause_menu()
 	elif e is InputEventScreenDrag:
-		if fingers.get(e.index) == "stick": p.move_touch = ((e.position - stick_o) / 60.0).limit_length(1)
-		elif fingers.has(e.index): p.look(e.relative * 1.8)   # a drag from a button turns the camera too
+		if not fingers.has(e.index):   # the press was missed, for example during a menu
+			var left: bool = e.position.x < root.size.x * 0.42 and not "stick" in fingers.values()
+			fingers[e.index] = "stick" if left else "look"
+			last[e.index] = e.position
+			if left: stick_o = e.position
+		# Do not use e.relative: in browsers Godot 4.5 measures it from another finger's
+		# position when two fingers move, which throws the camera around.
+		var moved: Vector2 = e.position - last[e.index]
+		last[e.index] = e.position
+		if fingers[e.index] == "stick": p.move_touch = ((e.position - stick_o) / 60.0).limit_length(1)
+		else: p.look(moved * 1.8)   # a drag from a button turns the camera too
